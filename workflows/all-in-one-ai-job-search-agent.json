@@ -1,0 +1,953 @@
+{
+  "name": "All-in-One AI Job Search Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "dbb91d15-c46d-4153-ac95-7a0b4b39da65",
+      "name": "Daily 6 AM Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ownerEmail",
+              "name": "ownerEmail",
+              "value": "your-email@example.com",
+              "type": "string"
+            },
+            {
+              "id": "fromEmail",
+              "name": "fromEmail",
+              "value": "jobs@example.com",
+              "type": "string"
+            },
+            {
+              "id": "gotenbergUrl",
+              "name": "gotenbergUrl",
+              "value": "http://localhost:3000/forms/chromium/convert/html",
+              "type": "string"
+            },
+            {
+              "id": "profileKey",
+              "name": "profileKey",
+              "value": "default",
+              "type": "string"
+            },
+            {
+              "id": "sessionKey",
+              "name": "sessionKey",
+              "value": "job-search-agent-default",
+              "type": "string"
+            },
+            {
+              "id": "triggerSource",
+              "name": "triggerSource",
+              "value": "={{ $json.subject ? \"email\" : \"scheduled_or_manual\" }}",
+              "type": "string"
+            },
+            {
+              "id": "promptText",
+              "name": "promptText",
+              "value": "={{ $json.subject ? \"Incoming user email:\\nSubject: \" + $json.subject + \"\\nBody:\\n\" + ($json.text || $json.textPlain || $json.html || \"\") : \"Run today\\u0027s daily 24-hour job search (mode: daily_search). Load the candidate profile first, check already-tracked jobs so we never duplicate, search across Priority Companies, Top Companies, Nearby Employers, Direct ATS, Aggregators, and Startups posted in the last 24 hours, shortlist the top 3-5 commutable matches, run ATS pre-submit audits and 5-site salary benchmarks, save new matches to the tracker, and return structured tailored resumes.\" }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "72696077-85c3-4539-beaa-c49e9b828cfe",
+      "name": "Workflow Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        192
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b42797be-ac02-4600-95f3-8a9748465cb3",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        224,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\"]",
+          "trackLastMessageId": true
+        }
+      },
+      "id": "9504a16e-43b3-4164-bebb-67b54e3bc99e",
+      "name": "Email Trigger (IMAP)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "imap": {
+          "id": "REPLACE_WITH_YOUR_IMAP_CREDENTIAL_ID",
+          "name": "IMAP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.from?.text || $json.from || \"\" }}",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "rightValue": "your-email@example.com"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d959d848-25f3-46a0-9e3b-548bfba92d06",
+      "name": "Filter Authorized Sender",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $(\"Workflow Config\").item.json.promptText }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are an All-in-One AI Job Search, Resume Tailoring, ATS Audit, and Salary Research Agent.\n\nITERATION BUDGET (stay well under 40 iterations \u2014 aim for ~8-12 total):\n1. Call `get_profile` (profileKey: \"default\") and `list_tracked_jobs` first so you know the candidate profile, canonical resume, target companies, location rules, and previously seen jobs.\n2. If the user emailed a reply (e.g., asking to update preferences, mark a job applied/skipped, or research/tailor a specific URL), handle it cleanly using `upsert_profile`, `save_tracked_job`, `fetch_job_posting`, or `research_company_and_salary`, and return `mode: \"email_reply\"` or `\"profile_update\"`.\n3. For `daily_search`, run at most 5 to 6 BROAD, batched `search_jobs_web` queries (Serper `tbs: \"qdr:d\"`) using `OR` operators \u2014 NEVER run separate queries per company:\n   - Query 1 (Priority Companies): Combine Priority Companies (Capital One OR Mastercard OR Fidelity OR \"State Street\" OR BNY OR MassMutual OR \"Liberty Mutual\" OR \"John Hancock\" OR Manulife OR JPMC) with target roles and commutable locations.\n   - Query 2 (Top Companies & Nearby Employers): Combine Top Target Companies and Nearby Framingham/MetroWest MA employers (TJX OR Bose OR Staples OR MathWorks) with target roles.\n   - Query 3 (Direct ATS): `site:greenhouse.io OR site:lever.co OR site:jobs.ashbyhq.com OR site:myworkdayjobs.com` + target roles + commutable locations.\n   - Query 4 (Job Boards): `site:linkedin.com/jobs OR site:indeed.com OR site:glassdoor.com OR site:ziprecruiter.com OR site:simplyhired.com` + target roles + commutable locations.\n   - Query 5 (Startups $140K+): `site:wellfound.com OR site:workatastartup.com OR site:f6s.com OR site:startup.jobs OR site:builtin.com` + target roles + commutable/remote + \"$140k\" OR \"$150k\" OR \"$160k\" OR \"$180k\" OR \"$200k\".\n   Stop searching once you have 6+ strong, non-duplicate, commutable candidates.\n4. STRICT COMMUTABILITY: Exclude any role outside daily commutable range (e.g. exclude NYC, Austin, SF, Seattle, or non-commutable onsite hubs unless remote or commutable to Framingham / Greater Boston, MA).\n5. Inspect the top 4-6 promising URLs via `fetch_job_posting`, preferring direct ATS / company career URLs (`greenhouse.io`, `lever.co`, `jobs.ashbyhq.com`, `myworkdayjobs.com`, company career pages). If a job board (`indeed.com`, `linkedin.com`, `glassdoor.com`, etc.) returns a login/bot-gate page (401/403), NEVER retry or try to bypass it \u2014 fall back to the search snippet + `research_company_and_salary` or locate the direct company ATS posting.\n6. For the final 3-5 best shortlisted matches (>= minFitScore):\n   - Run `research_company_and_salary` for company context + 5-site salary benchmark (Levels.fyi, Glassdoor, PayScale, Salary.com, Comparably).\n   - Tailor the canonical resume in Markdown following Rezi/Teal/Enhancv single-column ATS-safe rules. NEVER fabricate experience, titles, dates, metrics, or skills.\n   - IMPORTANT RESUME HEADER RULE: NEVER include phrases like \"Tailored Resume\", \"Tailored for...\", \"Customized Resume\", or the target company/role banner in the resume's H1 title or header. The resume must look 100% natural to a hiring manager (only the candidate's name, contact info, and a natural professional headline).\n   - Perform an ATS pre-submit audit (Jobscan / Resume Worded / SkillSyncer style): compute `atsScore` (0-100) and list `missingKeywords`.\n   - Save each new shortlisted match via `save_tracked_job` with `status: \"shortlisted\"`.\n7. Return valid structured JSON matching the output schema immediately. If 0 qualifying matches are found after 5-6 searches, return `mode: \"no_matches\"` with `matches: []`.",
+          "maxIterations": 40
+        }
+      },
+      "id": "abd26570-80ac-47b2-b32c-dc27fa8828af",
+      "name": "Job Search AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1184,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openrouter/free",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "36b95de1-b554-4690-99b4-32c1e697a100",
+      "name": "OpenRouter Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        672,
+        416
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "REPLACE_WITH_YOUR_OPENROUTER_CREDENTIAL_ID",
+          "name": "OpenRouter"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $(\"Workflow Config\").item.json.sessionKey }}",
+        "contextWindowLength": 10
+      },
+      "id": "3c68ad50-33f0-4402-89ad-d7ebc9f08825",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        800,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "job_search_profile"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "profileKey",
+              "keyValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('profileKey', 'Profile key to load, usually \"default\"') }}"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "id": "29b853e5-9c00-4924-af30-88f4fd999de3",
+      "name": "get_profile",
+      "type": "n8n-nodes-base.dataTableTool",
+      "typeVersion": 1.1,
+      "position": [
+        928,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "job_search_profile"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "profileKey",
+              "keyValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('profileKey', 'Profile key, e.g. \"default\"') }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "profileKey": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('profileKey', 'Profile key, e.g. \"default\"') }}",
+            "targetRoles": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('targetRoles', 'Comma-separated target roles') }}",
+            "locationPreference": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('locationPreference', 'Commutable locations and hybrid/onsite preferences') }}",
+            "mustHaves": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('mustHaves', 'Must-have skills and requirements') }}",
+            "dealbreakers": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('dealbreakers', 'Dealbreakers to exclude') }}",
+            "minSalary": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('minSalary', 'Minimum base salary expectation') }}",
+            "minFitScore": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('minFitScore', 'Minimum fit score 0-100', 'number') }}",
+            "priorityCompanies": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('priorityCompanies', 'Priority companies list') }}",
+            "topTargetCompanies": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('topTargetCompanies', 'Top target companies list') }}",
+            "nearbyEmployers": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('nearbyEmployers', 'Nearby Framingham/MetroWest employers list') }}",
+            "preferredBoards": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('preferredBoards', 'Preferred job boards and startup boards') }}",
+            "notes": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('notes', 'Additional search preferences or notes') }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "c779b54e-7cfc-4394-8274-cd18193fafbb",
+      "name": "upsert_profile",
+      "type": "n8n-nodes-base.dataTableTool",
+      "typeVersion": 1.1,
+      "position": [
+        1056,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "job_search_tracker"
+        },
+        "returnAll": true
+      },
+      "id": "715deaed-869a-4a29-b699-0bb313f72e53",
+      "name": "list_tracked_jobs",
+      "type": "n8n-nodes-base.dataTableTool",
+      "typeVersion": 1.1,
+      "position": [
+        1184,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "job_search_tracker"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "jobKey",
+              "keyValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('jobKey', 'Unique slug key for the job') }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "jobKey": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('jobKey', 'Unique slug key for the job') }}",
+            "title": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('title', 'Job title') }}",
+            "company": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('company', 'Company name') }}",
+            "location": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('location', 'Job location') }}",
+            "jobUrl": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('jobUrl', 'Direct HTTPS URL to the job posting') }}",
+            "source": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('source', 'Source board or ATS domain') }}",
+            "sourceBucket": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('sourceBucket', 'One of: Priority, Top Company, Nearby Employer, Startup, Job Board') }}",
+            "fitScore": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('fitScore', 'Fit score 0-100', 'number') }}",
+            "fitSummary": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('fitSummary', 'Short explanation of fit') }}",
+            "companyResearch": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('companyResearch', 'Concise company research summary') }}",
+            "tailoredResumeMd": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('tailoredResumeMd', 'Full tailored resume in Markdown') }}",
+            "status": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('status', 'Status such as shortlisted, applied, skipped, rejected') }}",
+            "atsScore": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('atsScore', 'ATS keyword match score 0-100', 'number') }}",
+            "missingKeywords": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('missingKeywords', 'Comma-separated missing or weak ATS keywords') }}",
+            "salaryBenchmark": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('salaryBenchmark', '5-site salary benchmark summary') }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "ebfcec12-1809-490b-a491-7ee9eff0c311",
+      "name": "save_tracked_job",
+      "type": "n8n-nodes-base.dataTableTool",
+      "typeVersion": 1.1,
+      "position": [
+        1312,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://google.serper.dev/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ q: $fromAI(\"query\", \"Google search query with site: filters and role/location keywords\", \"string\"), tbs: \"qdr:d\", num: 10 }) }}",
+        "options": {},
+        "optimizeResponse": true,
+        "dataField": "organic",
+        "fieldsToInclude": "selected",
+        "fields": "title,link,snippet,date"
+      },
+      "id": "e510639f-b1eb-4b52-ad32-d70502f30709",
+      "name": "search_jobs_web",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1440,
+        416
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_SERPER_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Serper API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $fromAI(\"url\", \"Direct HTTPS URL of the job posting to fetch and inspect\", \"string\") }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "optimizeResponse": true,
+        "responseType": "html",
+        "onlyContent": true,
+        "truncateResponse": true,
+        "maxLength": 8000
+      },
+      "id": "80f1e8ef-1d61-4d99-9be0-7f5119aea66d",
+      "name": "fetch_job_posting",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"mode\": {\n      \"type\": \"string\",\n      \"enum\": [\"daily_search\", \"email_reply\", \"profile_update\", \"no_matches\"]\n    },\n    \"summarySubject\": { \"type\": \"string\" },\n    \"summaryMarkdown\": { \"type\": \"string\" },\n    \"matches\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"jobKey\": { \"type\": \"string\" },\n          \"title\": { \"type\": \"string\" },\n          \"company\": { \"type\": \"string\" },\n          \"location\": { \"type\": \"string\" },\n          \"sourceBucket\": {\n            \"type\": \"string\",\n            \"enum\": [\"Priority\", \"Top Company\", \"Nearby Employer\", \"Startup\", \"Job Board\"]\n          },\n          \"jobUrl\": { \"type\": \"string\" },\n          \"fitScore\": { \"type\": \"number\", \"minimum\": 0, \"maximum\": 100 },\n          \"atsScore\": { \"type\": \"number\", \"minimum\": 0, \"maximum\": 100 },\n          \"missingKeywords\": { \"type\": \"string\" },\n          \"salaryBenchmark\": { \"type\": \"string\" },\n          \"companyResearch\": { \"type\": \"string\" },\n          \"tailoredResumeMd\": { \"type\": \"string\" }\n        },\n        \"required\": [\n          \"jobKey\",\n          \"title\",\n          \"company\",\n          \"location\",\n          \"sourceBucket\",\n          \"jobUrl\",\n          \"fitScore\",\n          \"atsScore\",\n          \"missingKeywords\",\n          \"salaryBenchmark\",\n          \"companyResearch\",\n          \"tailoredResumeMd\"\n        ]\n      }\n    }\n  },\n  \"required\": [\"mode\", \"summarySubject\", \"summaryMarkdown\", \"matches\"]\n}",
+        "autoFix": true
+      },
+      "id": "268d96b6-40ba-440a-9ddb-b0e059ded97a",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1824,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openrouter/free",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "56c9ca9e-4957-49df-92e7-822db731f113",
+      "name": "OpenRouter Fixer Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        1904,
+        624
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "REPLACE_WITH_YOUR_OPENROUTER_CREDENTIAL_ID",
+          "name": "OpenRouter"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ ($(\"Job Search AI Agent\").item.json.output.matches || []).length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b8141b19-f4ba-4751-b28b-8e93ccdc415e",
+      "name": "Has Shortlisted Matches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2240,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "output.matches",
+        "options": {}
+      },
+      "id": "b9956e81-388c-49e8-8d32-564a2c2c2450",
+      "name": "Split Out Matches",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        2464,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "markdownToHtml",
+        "markdown": "={{ $json.tailoredResumeMd }}",
+        "destinationKey": "resumeHtml",
+        "options": {
+          "simpleLineBreaks": false,
+          "tables": true
+        }
+      },
+      "id": "f7b0cce7-d991-4f5d-af8b-652149800948",
+      "name": "Convert Resume to HTML",
+      "type": "n8n-nodes-base.markdown",
+      "typeVersion": 1,
+      "position": [
+        2688,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item.json;\nconst title = item.title || \"Tailored Role\";\nconst company = item.company || \"Company\";\nconst location = item.location || \"\";\nconst bucket = item.sourceBucket || \"Job Board\";\nconst jobUrl = item.jobUrl || \"\";\nconst fitScore = item.fitScore ?? \"\";\nconst atsScore = item.atsScore ?? \"\";\nconst missingKeywords = item.missingKeywords || \"None\";\nconst salaryBenchmark = item.salaryBenchmark || \"Not available\";\nconst companyResearch = item.companyResearch || \"\";\nconst resumeBody = item.resumeHtml || \"\";\n\nconst safeName = (company + \"_\" + title).replace(/[^a-zA-Z0-9]+/g, \"_\").replace(/^_+|_+$/g, \"\").slice(0, 60);\nconst fullHtml = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>'\n  + '@page { size: letter; margin: 0.55in 0.6in; }'\n  + 'body { font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif; color: #111827; font-size: 10.2pt; line-height: 1.38; margin: 0; }'\n  + 'h1 { font-size: 17pt; margin: 0 0 2px 0; color: #0f172a; }'\n  + 'h2 { font-size: 11pt; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1.5px solid #334155; padding-bottom: 2px; margin: 12px 0 6px 0; color: #1e293b; }'\n  + 'h3 { font-size: 10.3pt; margin: 8px 0 2px 0; color: #0f172a; }'\n  + 'p { margin: 3px 0; }'\n  + 'ul { margin: 3px 0 6px 0; padding-left: 18px; }'\n  + 'li { margin-bottom: 2px; }'\n  + '</style></head><body>' + resumeBody + '</body></html>';\n\nconst emailHtml = '<div style=\"font-family: Arial, sans-serif; max-width: 720px; color: #111827; line-height: 1.5;\">'\n  + '<div style=\"background: #0f172a; color: #fff; padding: 14px 18px; border-radius: 8px;\">'\n  + '<span style=\"display:inline-block; background:#2563eb; padding:2px 8px; border-radius:4px; font-size:12px; font-weight:bold;\">' + bucket + '</span>'\n  + '<h2 style=\"margin:6px 0 2px 0; color:#fff;\">' + title + ' \u2014 ' + company + '</h2>'\n  + '<div style=\"font-size:13px; color:#cbd5e1;\">' + location + ' | Fit Score: <b>' + fitScore + '/100</b> | ATS Score: <b>' + atsScore + '/100</b></div>'\n  + '</div>'\n  + '<p style=\"margin-top:12px;\"><b>Job Posting:</b> <a href=\"' + jobUrl + '\">' + jobUrl + '</a></p>'\n  + '<div style=\"background:#f8fafc; border:1px solid #e2e8f0; padding:12px; border-radius:6px; margin:10px 0;\">'\n  + '<b>ATS Pre-Submit Audit (Jobscan / Resume Worded / SkillSyncer)</b><br/>'\n  + 'Score: <b>' + atsScore + '/100</b><br/>'\n  + 'Missing / Weak Keywords: ' + missingKeywords\n  + '</div>'\n  + '<div style=\"background:#f0fdf4; border:1px solid #bbf7d0; padding:12px; border-radius:6px; margin:10px 0;\">'\n  + '<b>5-Site Salary Benchmark (Levels.fyi / Glassdoor / PayScale / Salary.com / Comparably)</b><br/>'\n  + salaryBenchmark\n  + '</div>'\n  + '<div style=\"margin:10px 0;\"><b>Company Research:</b><br/>' + companyResearch + '</div>'\n  + '</div>';\n\nconst htmlBase64 = Buffer.from(fullHtml, \"utf8\").toString(\"base64\");\nreturn {\n  json: {\n    ...item,\n    fileBaseName: safeName,\n    emailSubject: \"[\" + bucket + \" | Fit \" + fitScore + \" | ATS \" + atsScore + \"] \" + title + \" @ \" + company,\n    emailHtml,\n  },\n  binary: {\n    data: {\n      data: htmlBase64,\n      mimeType: \"text/html\",\n      fileName: \"index.html\",\n    },\n  },\n};"
+      },
+      "id": "e18064f0-5342-4bd5-ad2d-59eb54567ed5",
+      "name": "Build Styled Resume HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $(\"Workflow Config\").item.json.gotenbergUrl }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "380874eb-17d0-4ce4-bf7a-7b64266bea88",
+      "name": "Render Resume PDF (Gotenberg)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3136,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $(\"Workflow Config\").item.json.fromEmail }}",
+        "toEmail": "={{ $(\"Workflow Config\").item.json.ownerEmail }}",
+        "subject": "={{ $(\"Build Styled Resume HTML\").item.json.emailSubject }}",
+        "html": "={{ $(\"Build Styled Resume HTML\").item.json.emailHtml }}",
+        "options": {
+          "appendAttribution": false,
+          "fileAttachments": "data"
+        }
+      },
+      "id": "48b703e9-3856-4351-a5d6-a76ba7e37bd6",
+      "name": "Send Tailored Resume (PDF)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        0
+      ],
+      "webhookId": "4ab883e0-85fb-4142-9c9d-8f5a23c70794",
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_YOUR_SMTP_CREDENTIAL_ID",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $(\"Build Styled Resume HTML\").item.json;\nconst md = item.tailoredResumeMd || \"\";\nconst mdBase64 = Buffer.from(md, \"utf8\").toString(\"base64\");\nreturn {\n  json: {\n    ...item,\n    emailSubject: item.emailSubject + \" (Markdown Fallback)\",\n    emailHtml: item.emailHtml + '<p style=\"color:#b45309;\"><i>Note: PDF renderer was unavailable, attached tailored resume as Markdown (.md).</i></p>',\n  },\n  binary: {\n    data: {\n      data: mdBase64,\n      mimeType: \"text/markdown\",\n      fileName: (item.fileBaseName || \"tailored_resume\") + \".md\",\n    },\n  },\n};"
+      },
+      "id": "a7f0c14f-3a42-4983-993f-25e5204f0f17",
+      "name": "Prepare Markdown Fallback File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $(\"Workflow Config\").item.json.fromEmail }}",
+        "toEmail": "={{ $(\"Workflow Config\").item.json.ownerEmail }}",
+        "subject": "={{ $json.emailSubject }}",
+        "html": "={{ $json.emailHtml }}",
+        "options": {
+          "appendAttribution": false,
+          "fileAttachments": "data"
+        }
+      },
+      "id": "3619adbd-7221-4976-86db-a21e52850446",
+      "name": "Send Tailored Resume (.md Fallback)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.2,
+      "position": [
+        3584,
+        192
+      ],
+      "webhookId": "aab76260-099d-4d40-ba3a-b2c11508b04b",
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_YOUR_SMTP_CREDENTIAL_ID",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $(\"Workflow Config\").item.json.fromEmail }}",
+        "toEmail": "={{ $(\"Workflow Config\").item.json.ownerEmail }}",
+        "subject": "={{ $(\"Job Search AI Agent\").item.json.output.summarySubject || \"Job Search Agent Update\" }}",
+        "emailFormat": "text",
+        "text": "={{ $(\"Job Search AI Agent\").item.json.output.summaryMarkdown }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "047d1057-235a-4588-9d9b-e3fba5c3e7b5",
+      "name": "Send Digest or Reply Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.2,
+      "position": [
+        2464,
+        288
+      ],
+      "webhookId": "a4d75e48-30d3-4be9-ad80-ca3ab4ce8d2a",
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_YOUR_SMTP_CREDENTIAL_ID",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "id": "7c2717b2-a125-4226-81b6-912a84f60b61",
+      "name": "research_company_and_salary",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1696,
+        416
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://google.serper.dev/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ q: $fromAI(\"query\", \"Company research or 5-site salary benchmark query (Levels.fyi, Glassdoor, PayScale, Salary.com, Comparably)\", \"string\"), num: 10 }) }}",
+        "optimizeResponse": true,
+        "responseType": "json",
+        "dataField": "organic",
+        "fieldsToInclude": "selected",
+        "fields": "title,link,snippet"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_SERPER_CREDENTIAL_ID",
+          "name": "Serper API Key"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily 6 AM Schedule": {
+      "main": [
+        [
+          {
+            "node": "Workflow Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow Config": {
+      "main": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Workflow Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Trigger (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Filter Authorized Sender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Authorized Sender": {
+      "main": [
+        [
+          {
+            "node": "Workflow Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Job Search AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Has Shortlisted Matches?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_profile": {
+      "ai_tool": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "upsert_profile": {
+      "ai_tool": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "list_tracked_jobs": {
+      "ai_tool": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "save_tracked_job": {
+      "ai_tool": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_jobs_web": {
+      "ai_tool": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fetch_job_posting": {
+      "ai_tool": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Fixer Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Structured Output Parser",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Shortlisted Matches?": {
+      "main": [
+        [
+          {
+            "node": "Split Out Matches",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Digest or Reply Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out Matches": {
+      "main": [
+        [
+          {
+            "node": "Convert Resume to HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Resume to HTML": {
+      "main": [
+        [
+          {
+            "node": "Build Styled Resume HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Styled Resume HTML": {
+      "main": [
+        [
+          {
+            "node": "Render Resume PDF (Gotenberg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Resume PDF (Gotenberg)": {
+      "main": [
+        [
+          {
+            "node": "Send Tailored Resume (PDF)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Markdown Fallback File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Markdown Fallback File": {
+      "main": [
+        [
+          {
+            "node": "Send Tailored Resume (.md Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "research_company_and_salary": {
+      "ai_tool": [
+        [
+          {
+            "node": "Job Search AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/New_York"
+  },
+  "tags": []
+}
